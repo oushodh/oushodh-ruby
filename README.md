@@ -24,7 +24,7 @@ The full API reference is at [oushodh.dev/docs](https://oushodh.dev/docs).
 - [Sync](#sync)
 - [Errors](#errors)
 - [Retries and rate limits](#retries-and-rate-limits)
-- [Plan limits](#plan-limits)
+- [Plans](#plans)
 - [Images](#images)
 - [Develop](#develop)
 - [Release](#release)
@@ -253,7 +253,7 @@ is not JSON, `code` is `nil` and `message` is `HTTP <status>`.
 | -------------------------------- | ------ | ---------------------------------- | ------------------- |
 | `Oushodh::BadRequestError`       | 400    | `bad_request`                      | no                  |
 | `Oushodh::AuthenticationError`   | 401    | `unauthorized`                     | no                  |
-| `Oushodh::PermissionDeniedError` | 403    | `plan_expired` or `plan_limit`     | no                  |
+| `Oushodh::PermissionDeniedError` | 403    | `plan_expired`                     | no                  |
 | `Oushodh::NotFoundError`         | 404    | `not_found`                        | no                  |
 | `Oushodh::RateLimitError`        | 429    | `rate_limited` or `quota_exceeded` | `rate_limited` only |
 | `Oushodh::InternalServerError`   | 5xx    | `internal`                         | yes                 |
@@ -268,7 +268,7 @@ begin
 rescue Oushodh::NotFoundError
   medicine = nil
 rescue Oushodh::PermissionDeniedError => e
-  warn "Upgrade your plan to read this medicine." if e.code == "plan_limit"
+  warn "Renew your plan to read medicines." if e.code == "plan_expired"
   raise
 end
 ```
@@ -298,11 +298,15 @@ rescue Oushodh::RateLimitError => e
 end
 ```
 
-## Plan limits
+## Plans
 
-Some plans read only the first medicines, in the order of their permanent number. Lists and search leave out the rest.
-A lookup by ID of such a medicine raises `Oushodh::PermissionDeniedError` with `code` `plan_limit`. An expired plan
-gives `code` `plan_expired`. `client.meta.medicines` says how many medicines your key reads.
+Every plan reads every medicine: lists, search, lookups by ID, images and `updated_since` sync. Plans differ in
+requests a month, requests a minute per key, the number of API keys, and how many production apps the licence allows
+(Developer 1, Team up to 5, Agency unlimited, Custom as agreed in writing). The production-app limit is a licence
+term: the API does not enforce it.
+
+An expired plan raises `Oushodh::PermissionDeniedError` with `code` `plan_expired`. The API no longer sends
+`plan_limit`: the code is deprecated and stays in the spec for one release.
 
 ## Images
 
