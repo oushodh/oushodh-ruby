@@ -36,7 +36,7 @@ The full API reference is at [oushodh.dev/docs](https://oushodh.dev/docs).
 Install it from [RubyGems](https://rubygems.org/gems/oushodh). Add this line to your `Gemfile`:
 
 ```ruby
-gem "oushodh", "~> 0.1"
+gem "oushodh", "~> 0.2"
 ```
 
 Then run `bundle install`. Without Bundler, run `gem install oushodh`.
@@ -321,7 +321,7 @@ url = medicine.product_image
 
 if url&.start_with?(client.image_url(""))
   jpeg = client.get_image(url.split("/").last)
-  File.binwrite("#{medicine.uuid}.jpg", jpeg)
+  File.binwrite("#{medicine.uuid}#{File.extname(url)}", jpeg)
 end
 ```
 
