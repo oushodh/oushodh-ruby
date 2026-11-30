@@ -43,8 +43,11 @@ Then run `bundle install`. Without Bundler, run `gem install oushodh`.
 
 ## Get an API key
 
-Make a key on the Keys page at [app.oushodh.dev](https://app.oushodh.dev). A key starts with `oush_` and is shown
-once, so copy it then. Keep it on your server: a key inside an app can be copied out of it.
+Sign up at [app.oushodh.dev/sign-up](https://app.oushodh.dev/sign-up) with your email or Google. A new account starts
+free: one key on a test app, 1,000 requests a month and 10 a minute. On the API keys page, add a test app, then make a
+key for it. A key starts with `oush_` and is shown once, so copy it then. Keep it on your server: a key inside an
+app can be copied out of it. A production app needs a plan; plans start at $5 a month
+([pricing](https://oushodh.dev/pricing)).
 
 The client reads the key from `api_key:`, or from the `OUSHODH_API_KEY` environment variable when you pass none.
 
@@ -284,6 +287,9 @@ Every route is a `GET`, so the SDK can safely try again. It retries up to `max_r
 Your plan sets how many requests each key may make in a minute (60 a minute on Developer). Over that limit, the API
 answers `429 rate_limited` with a `Retry-After` header.
 
+An account with no plan is on the free tier: test apps only, one key, 10 requests a minute and 1,000 a month for the
+whole account. On a plan, a test app's keys run at 10 a minute and share 5,000 requests a month.
+
 Your plan also sets how many requests your account may make in a month. When they are used up, the API answers
 `429 quota_exceeded` until the next month. The SDK raises it at once and never waits. Its `retry_after` holds the
 seconds to the next month.
@@ -301,8 +307,9 @@ end
 ## Plan limits
 
 Some plans read only the first medicines, in the order of their permanent number. Lists and search leave out the rest.
-A lookup by ID of such a medicine raises `Oushodh::PermissionDeniedError` with `code` `plan_limit`. An expired plan
-gives `code` `plan_expired`. `client.meta.medicines` says how many medicines your key reads.
+A lookup by ID of such a medicine raises `Oushodh::PermissionDeniedError` with `code` `plan_limit`. An ended plan, or a
+production app's key with no plan, gives `code` `plan_expired`: the free tier runs test apps only.
+`client.meta.medicines` says how many medicines your key reads.
 
 ## Images
 
