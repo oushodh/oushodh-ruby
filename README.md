@@ -36,7 +36,7 @@ The full API reference is at [oushodh.dev/docs](https://oushodh.dev/docs).
 Install it from [RubyGems](https://rubygems.org/gems/oushodh). Add this line to your `Gemfile`:
 
 ```ruby
-gem "oushodh", "~> 0.3"
+gem "oushodh", "~> 0.4"
 ```
 
 Then run `bundle install`. Without Bundler, run `gem install oushodh`.
@@ -144,7 +144,7 @@ meta.last_import # when the data was last imported, such as "2026-11-09T15:27:40
 One page of medicines. `limit:` is 1 to 500 (default 100). `q:` filters by name, and `updated_since:` keeps only
 medicines changed at or after a time. Three more filters are sent only when set: `generic:` keeps the medicines with
 that generic name, `form:` the ones in that dosage form, and `manufacturer:` the ones a manufacturer makes (a
-manufacturer's ID, a medicine's `manufacturer_id`).
+manufacturer's ID, a medicine's `manufacturer&.id`).
 
 ```ruby
 page = client.list_medicines(limit: 100, q: "paracetamol")
@@ -235,7 +235,7 @@ client.manufacturers(updated_since: "2026-11-08T09:30:00Z").each { |manufacturer
 
 ### get_manufacturer
 
-One manufacturer, with its profile and the other names it goes by. `id` is a medicine's `manufacturer_id`. It raises
+One manufacturer, with its profile and the other names it goes by. `id` is a medicine's `manufacturer&.id`. It raises
 `Oushodh::NotFoundError` when there is none.
 
 ```ruby

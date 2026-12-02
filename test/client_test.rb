@@ -5,6 +5,24 @@ require_relative "test_helper"
 class ClientTest < Minitest::Test
   KEY = "oush_test_123"
 
+  MANUFACTURER = {
+    "id" => 7,
+    "name" => "Beximco Pharmaceuticals PLC.",
+    "names" => [{ "name" => "Beximco Pharma", "role" => "division" }],
+    "dgda_listed" => true,
+    "address" => nil,
+    "licence" => "123",
+    "licence_bio" => nil,
+    "licence_non_bio" => nil,
+    "licence_valid_until" => nil,
+    "dgda_status" => nil,
+    "medicine_type" => "allopathic",
+    "website" => "https://www.example.com",
+    "about" => { "paragraphs" => ["One."], "reviewed" => false },
+    "medicines" => 120,
+    "updated_at" => "2026-11-09T15:27:34Z"
+  }.freeze
+
   MEDICINE = {
     "id" => "MED-012933",
     "uuid" => "01a1ba6f-f4d6-7143-ac84-9376f520eef8",
@@ -31,8 +49,7 @@ class ClientTest < Minitest::Test
     "dosage_form" => "Tablet",
     "strength" => "500 mg",
     "generic_name" => "Paracetamol",
-    "manufacturer" => "Beximco Pharmaceuticals PLC.",
-    "manufacturer_id" => 7,
+    "manufacturer" => MANUFACTURER,
     "last_updated" => "2026-11-09T15:27:34Z",
     "dgda_listed" => true,
     "medicine_type" => "allopathic",
@@ -119,10 +136,22 @@ class ClientTest < Minitest::Test
     assert_equal(%w[7 7], @api.requests.map { |request| request.query["manufacturer"] })
   end
 
-  def test_medicine_reads_manufacturer_id
+  def test_medicine_manufacturer_is_the_object
     @api.reply(200, { "items" => [MEDICINE], "next" => nil, "total" => 1 })
 
-    assert_equal 7, client.list_medicines.items.first.manufacturer_id
+    manufacturer = client.list_medicines.items.first.manufacturer
+
+    assert_instance_of Oushodh::Manufacturer, manufacturer
+    assert_equal 7, manufacturer.id
+    assert_equal "Beximco Pharmaceuticals PLC.", manufacturer.name
+    assert_equal "Beximco Pharma", manufacturer.names.first.name
+    assert_equal ["One."], manufacturer.about.paragraphs
+  end
+
+  def test_medicine_manufacturer_can_be_null
+    @api.reply(200, { "items" => [MEDICINE.merge("manufacturer" => nil)], "next" => nil, "total" => 1 })
+
+    assert_nil client.list_medicines.items.first.manufacturer
   end
 
   def test_lookup_medicines_posts_the_refs
@@ -155,24 +184,6 @@ class ClientTest < Minitest::Test
     assert_equal %w[POST POST], @api.requests.map(&:verb)
     assert_equal 1, @slept.size
   end
-
-  MANUFACTURER = {
-    "id" => 7,
-    "name" => "Beximco Pharmaceuticals PLC.",
-    "names" => [{ "name" => "Beximco Pharma", "role" => "division" }],
-    "dgda_listed" => true,
-    "address" => nil,
-    "licence" => "123",
-    "licence_bio" => nil,
-    "licence_non_bio" => nil,
-    "licence_valid_until" => nil,
-    "dgda_status" => nil,
-    "medicine_type" => "allopathic",
-    "website" => "https://www.example.com",
-    "about" => { "paragraphs" => ["One."], "reviewed" => false },
-    "medicines" => 120,
-    "updated_at" => "2026-11-09T15:27:34Z"
-  }.freeze
 
   def test_list_manufacturers
     @api.reply(200, { "items" => [MANUFACTURER], "next" => "c2", "total" => 2 })

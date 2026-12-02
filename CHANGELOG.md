@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 (2 Dec, 2026)
+
+- **Breaking:** `Medicine#manufacturer` is now the `Manufacturer` object (the same one `get_manufacturer` returns) or
+  `nil`, not a string. Read `medicine.manufacturer&.name`.
+- **Breaking:** Removed `Medicine#manufacturer_id`. Read `medicine.manufacturer&.id`.
+
 ## 0.3.0 (2 Dec, 2026)
 
 - Added `Medicine#manufacturer_id`, the manufacturer's ID for `get_manufacturer`.
