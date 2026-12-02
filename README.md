@@ -36,7 +36,7 @@ The full API reference is at [oushodh.dev/docs](https://oushodh.dev/docs).
 Install it from [RubyGems](https://rubygems.org/gems/oushodh). Add this line to your `Gemfile`:
 
 ```ruby
-gem "oushodh", "~> 0.2"
+gem "oushodh", "~> 0.3"
 ```
 
 Then run `bundle install`. Without Bundler, run `gem install oushodh`.
@@ -87,14 +87,18 @@ client = Oushodh::Client.new(
 | `max_retries:` | `2`                       | Retries after a `429 rate_limited`, a `5xx` or a network error. `0` turns them off. |
 | `transport:`   | `Oushodh::Transport.new`  | Sends the requests, on `Net::HTTP`. Pass your own, for example in tests.            |
 
-A transport is any object with `get(uri, headers:, timeout:)` that returns an `Oushodh::Response` (`status`,
-`headers` with lower-case names, `body`). It raises `Oushodh::ConnectionError` or `Oushodh::TimeoutError` when no
+A transport is any object with `get(uri, headers:, timeout:)` and `post(uri, headers:, body:, timeout:)` that
+returns an `Oushodh::Response` (`status`, `headers` with lower-case names, `body`). It raises `Oushodh::ConnectionError` or `Oushodh::TimeoutError` when no
 answer comes back.
 
 ```ruby
 class FakeTransport
   def get(uri, headers:, timeout:)
     Oushodh::Response.new(status: 200, headers: {}, body: '{"client":"test"}')
+  end
+
+  def post(uri, headers:, body:, timeout:)
+    Oushodh::Response.new(status: 200, headers: {}, body: '{"items":[]}')
   end
 end
 
@@ -106,15 +110,19 @@ The client never prints your key: `inspect` and `to_s` leave it out, and no erro
 
 ## Methods
 
-| Method                                                | Route                          | Returns                                   |
-| ----------------------------------------------------- | ------------------------------ | ----------------------------------------- |
-| `meta`                                                | `GET /v1/meta`                 | `Meta`                                    |
-| `list_medicines(limit:, cursor:, updated_since:, q:)` | `GET /v1/medicines`            | `Page`                                    |
-| `medicines(limit:, updated_since:, q:)`               | `GET /v1/medicines`, each page | an `Enumerator` of `Medicine`             |
-| `search(q, limit:)`                                   | `GET /v1/medicines/search`     | `SearchResult`                            |
-| `get_medicine(ref)`                                   | `GET /v1/medicines/{ref}`      | `MedicineDetail`                          |
-| `image_url(file)`                                     | none                           | the picture's address, as a `String`      |
-| `get_image(file)`                                     | `GET /v1/images/{file}`        | the picture's bytes, as a binary `String` |
+| Method                                                                                 | Route                           | Returns                                   |
+| -------------------------------------------------------------------------------------- | ------------------------------- | ----------------------------------------- |
+| `meta`                                                                                 | `GET /v1/meta`                  | `Meta`                                    |
+| `list_medicines(limit:, cursor:, updated_since:, q:, generic:, form:, manufacturer:)` | `GET /v1/medicines`             | `Page`                                    |
+| `medicines(limit:, updated_since:, q:, generic:, form:, manufacturer:)`                | `GET /v1/medicines`, each page  | an `Enumerator` of `Medicine`             |
+| `search(q, limit:)`                                                                    | `GET /v1/medicines/search`      | `SearchResult`                            |
+| `get_medicine(ref)`                                                                    | `GET /v1/medicines/{ref}`       | `MedicineDetail`                          |
+| `lookup_medicines(refs)`                                                               | `POST /v1/medicines/lookup`     | `LookupResult`                            |
+| `list_manufacturers(limit:, cursor:, updated_since:)`                                  | `GET /v1/manufacturers`         | `ManufacturerPage`                        |
+| `manufacturers(limit:, updated_since:)`                                                | `GET /v1/manufacturers`, each page | an `Enumerator` of `Manufacturer`      |
+| `get_manufacturer(id)`                                                                 | `GET /v1/manufacturers/{id}`    | `Manufacturer`                            |
+| `image_url(file)`                                                                      | none                            | the picture's address, as a `String`      |
+| `get_image(file)`                                                                      | `GET /v1/images/{file}`         | the picture's bytes, as a binary `String` |
 
 Every keyword is optional.
 
@@ -134,7 +142,9 @@ meta.last_import # when the data was last imported, such as "2026-11-09T15:27:40
 ### list_medicines
 
 One page of medicines. `limit:` is 1 to 500 (default 100). `q:` filters by name, and `updated_since:` keeps only
-medicines changed at or after a time.
+medicines changed at or after a time. Three more filters are sent only when set: `generic:` keeps the medicines with
+that generic name, `form:` the ones in that dosage form, and `manufacturer:` the ones a manufacturer makes (a
+manufacturer's ID, a medicine's `manufacturer_id`).
 
 ```ruby
 page = client.list_medicines(limit: 100, q: "paracetamol")
@@ -144,6 +154,8 @@ page.total      # every match, across all pages
 page.next       # pass it back as cursor:, or nil on the last page
 
 following = client.list_medicines(limit: 100, q: "paracetamol", cursor: page.next)
+
+client.list_medicines(generic: "Paracetamol", form: "Tablet", manufacturer: 7)
 ```
 
 ### medicines
@@ -183,6 +195,59 @@ detail.monograph&.side_effects
 
 `monograph` is `nil` when no source gives medical text.
 
+### lookup_medicines
+
+Up to 100 medicines by ID in one call. Each ref is a medicine's ID in any profile, an old ID, or a UUID. The answer
+keeps the order of `refs` and leaves out the monograph: use `get_medicine` for that. Each ref counts as one request
+against your minute and month limits, so a batch fits in what is left or is refused whole. A ref that finds no
+medicine does not fail the call: its item has `medicine` `nil` and an `error`.
+
+```ruby
+result = client.lookup_medicines(["MED-012933", "01a1ba6f-f4d6-7143-ac84-9376f520eef8", "MED-0"])
+
+result.items.each do |item|
+  if item.medicine
+    puts "#{item.ref}: #{item.medicine.product_name}"
+  else
+    puts "#{item.ref}: #{item.error.code}" # "not_found" or "ambiguous"
+  end
+end
+```
+
+Send 1 to 100 refs. The SDK does not check the count: the API answers `400 bad_request` for any other. It is a read,
+so the SDK retries it as it retries a `GET`.
+
+### list_manufacturers and manufacturers
+
+One page of manufacturers that make at least one medicine, in ID order. `limit:` is 1 to 500 (default 100), and
+`updated_since:` keeps only manufacturers changed at or after a time. `manufacturers` pages to the end, as
+`medicines` does.
+
+```ruby
+page = client.list_manufacturers(limit: 100)
+
+page.items.first.name # the name as the DGDA register spells it
+page.total            # every manufacturer, across all pages
+page.next             # pass it back as cursor:, or nil on the last page
+
+client.manufacturers(updated_since: "2026-11-08T09:30:00Z").each { |manufacturer| puts manufacturer.name }
+```
+
+### get_manufacturer
+
+One manufacturer, with its profile and the other names it goes by. `id` is a medicine's `manufacturer_id`. It raises
+`Oushodh::NotFoundError` when there is none.
+
+```ruby
+manufacturer = client.get_manufacturer(7)
+
+manufacturer.names.map(&:name)   # divisions and other spellings; each has a role, "division" or "name"
+manufacturer.licence             # nil when the DGDA list gives none
+manufacturer.medicines           # how many medicines it makes, divisions included
+manufacturer.about&.paragraphs   # a short profile, or nil when there is none yet
+manufacturer.about&.reviewed     # false while no person has checked the text
+```
+
 ### image_url and get_image
 
 `image_url` builds a picture's address. `get_image` fetches its bytes. See [Images](#images).
@@ -194,7 +259,9 @@ client.get_image("<file>.jpg") # => the picture's bytes
 
 ## Models
 
-`Meta`, `Page`, `SearchResult`, `Medicine`, `MedicineDetail`, `Monograph` and `Prices` have a reader for each field
+`Meta`, `Page`, `SearchResult`, `Medicine`, `MedicineDetail`, `Monograph`, `Prices`, `LookupResult` (items of
+`LookupItem`, with a `LookupError`), `Manufacturer` (with `ManufacturerName` and `ManufacturerAbout`) and
+`ManufacturerPage` have a reader for each field
 the API documents, with the API's own names: `medicine.product_name`, `medicine.prices.strip&.amount`, `page.next`.
 A value no source gives is `nil`. Times, such as `last_updated`, stay strings like `2026-11-09T15:27:34Z`. The
 [medicine object](https://oushodh.dev/docs/medicine) page describes every field.
@@ -213,7 +280,7 @@ medicine.to_h
 `list_medicines` gives one page: `items`, `next` and `total`. Pass `next` back as `cursor:` for the next page. `next`
 is `nil` on the last page.
 
-`medicines` does this for you, page after page to the end. With a block, it yields each medicine. Without one, it
+`medicines` does this for you, page after page to the end. `manufacturers` does the same for manufacturers. With a block, it yields each medicine. Without one, it
 returns an `Enumerator` that fetches each page only when it needs it:
 
 ```ruby
@@ -278,7 +345,7 @@ end
 
 ## Retries and rate limits
 
-Every route is a `GET`, so the SDK can safely try again. It retries up to `max_retries` times (default 2):
+Every route is a read (`lookup_medicines` is a `POST`, but it only reads), so the SDK can safely try again. It retries up to `max_retries` times (default 2):
 
 - `429 rate_limited`: it waits the seconds in the `Retry-After` header, then tries again.
 - `5xx` and network errors: it waits a little longer each time, with jitter.
@@ -312,8 +379,7 @@ requests a month, requests a minute per key, the number of API keys, and how man
 term: the API does not enforce it.
 
 An ended plan, or a production app's key with no plan, raises `Oushodh::PermissionDeniedError` with `code`
-`plan_expired`: the free tier runs test apps only. The API no longer sends `plan_limit`: the code is deprecated and
-stays in the spec for one release.
+`plan_expired`: the free tier runs test apps only.
 
 ## Images
 

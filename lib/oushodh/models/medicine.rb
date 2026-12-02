@@ -5,7 +5,7 @@ module Oushodh
   class Medicine < Model
     fields :id, :uuid, :brand, :category, :product_name, :product_image, :images, :unit, :size, :price,
            :price_per, :price_source, :description_en, :description_bn, :dosage_form, :strength,
-           :generic_name, :manufacturer, :last_updated, :dgda_listed, :medicine_type,
+           :generic_name, :manufacturer, :manufacturer_id, :last_updated, :dgda_listed, :medicine_type,
            unit_prices: [UnitPrice], prices: Prices
   end
 end
