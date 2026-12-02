@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0 (2 Dec, 2026)
+
+- Added `Medicine#manufacturer_id`, the manufacturer's ID for `get_manufacturer`.
+- `list_medicines` and `medicines` take `generic:`, `form:` and `manufacturer:` (a manufacturer's ID). Each is sent
+  only when set.
+- Added `lookup_medicines(refs)`: up to 100 medicines by ID, old ID or UUID in one `POST /v1/medicines/lookup`, as a
+  `LookupResult` in the order sent. Each ref counts as one request. It retries like the `GET` calls.
+- Added `list_manufacturers`, `manufacturers` (an `Enumerator` that pages to the end) and `get_manufacturer(id)`,
+  with the models `Manufacturer`, `ManufacturerName`, `ManufacturerAbout` and `ManufacturerPage`.
+- A custom transport now needs `post(uri, headers:, body:, timeout:)` as well as `get`. `Oushodh::Transport` has both.
+- Dropped the deprecated `plan_limit` error code from the docs. The API no longer lists it.
+
 ## 0.2.0 (29 Nov, 2026)
 
 - Removed `Medicine#source_url`. The API no longer sends `source_url`, the page a record was read from.

@@ -47,23 +47,29 @@ module Oushodh
       Meta.new(get_json("/v1/meta"))
     end
 
-    def list_medicines(limit: nil, cursor: nil, updated_since: nil, q: nil)
-      params = { limit: limit, cursor: cursor, updated_since: format_since(updated_since), q: q }
+    # `generic:` and `form:` keep the medicines with that generic name or dosage form. `manufacturer:` is a
+    # manufacturer's ID.
+    def list_medicines(limit: nil, cursor: nil, updated_since: nil, q: nil, generic: nil, form: nil,
+                       manufacturer: nil)
+      params = { limit: limit, cursor: cursor, updated_since: format_since(updated_since), q: q,
+                 generic: generic, form: form, manufacturer: manufacturer }
 
       Page.new(get_json("/v1/medicines", params))
     end
 
     # Every medicine, page after page to the end. Without a block it returns an Enumerator that fetches each
     # page only when it is needed.
-    def medicines(limit: nil, updated_since: nil, q: nil, &block)
+    def medicines(limit: nil, updated_since: nil, q: nil, generic: nil, form: nil, manufacturer: nil, &block)
       unless block_given?
-        return enum_for(:medicines, limit: limit, updated_since: updated_since, q: q)
+        return enum_for(:medicines, limit: limit, updated_since: updated_since, q: q, generic: generic,
+                                    form: form, manufacturer: manufacturer)
       end
 
       cursor = nil
 
       loop do
-        page = list_medicines(limit: limit, cursor: cursor, updated_since: updated_since, q: q)
+        page = list_medicines(limit: limit, cursor: cursor, updated_since: updated_since, q: q, generic: generic,
+                              form: form, manufacturer: manufacturer)
 
         page.items.each(&block)
         cursor = page.next
@@ -82,6 +88,43 @@ module Oushodh
       MedicineDetail.new(get_json("/v1/medicines/#{escape(ref)}"))
     end
 
+    # Up to 100 medicines by ID, old ID or UUID in one call. Each ref counts as one request against your minute
+    # and month limits. The items come back in the order of `refs`, each with a `medicine` or an `error`.
+    def lookup_medicines(refs)
+      LookupResult.new(get_json("/v1/medicines/lookup", {}, body: JSON.generate({ refs: refs })))
+    end
+
+    def list_manufacturers(limit: nil, cursor: nil, updated_since: nil)
+      params = { limit: limit, cursor: cursor, updated_since: format_since(updated_since) }
+
+      ManufacturerPage.new(get_json("/v1/manufacturers", params))
+    end
+
+    # Every manufacturer, page after page to the end. Without a block it returns an Enumerator that fetches
+    # each page only when it is needed.
+    def manufacturers(limit: nil, updated_since: nil, &block)
+      unless block_given?
+        return enum_for(:manufacturers, limit: limit, updated_since: updated_since)
+      end
+
+      cursor = nil
+
+      loop do
+        page = list_manufacturers(limit: limit, cursor: cursor, updated_since: updated_since)
+
+        page.items.each(&block)
+        cursor = page.next
+
+        if cursor.nil?
+          break
+        end
+      end
+    end
+
+    def get_manufacturer(id)
+      Manufacturer.new(get_json("/v1/manufacturers/#{escape(id)}"))
+    end
+
     # The address of a picture, as `product_image` gives it. It needs no key.
     def image_url(file)
       "#{@base_url}/v1/images/#{escape(file)}"
@@ -94,11 +137,11 @@ module Oushodh
 
     private
 
-    def get_json(path, params = {})
-      JSON.parse(request(path, params, auth: true).body)
+    def get_json(path, params = {}, body: nil)
+      JSON.parse(request(path, params, auth: true, body: body).body)
     end
 
-    def request(path, params, auth:)
+    def request(path, params, auth:, body: nil)
       uri = URI("#{@base_url}#{path}")
       query = params.compact
 
@@ -112,7 +155,7 @@ module Oushodh
         error = nil
 
         begin
-          response = @transport.get(uri, headers: headers(auth), timeout: @timeout)
+          response = send_once(uri, auth, body)
         rescue ConnectionError => e
           error = e
         else
@@ -132,6 +175,15 @@ module Oushodh
         sleep(delay)
         attempt += 1
       end
+    end
+
+    def send_once(uri, auth, body)
+      if body.nil?
+        return @transport.get(uri, headers: headers(auth), timeout: @timeout)
+      end
+
+      @transport.post(uri, headers: headers(auth).merge("Content-Type" => "application/json"), body: body,
+                           timeout: @timeout)
     end
 
     def headers(auth)

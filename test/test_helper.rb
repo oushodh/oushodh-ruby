@@ -9,7 +9,7 @@ require "json"
 
 # A local HTTP server that answers with queued replies and records each request. It never calls the real API.
 class FakeAPI
-  Request = Data.define(:path, :query, :headers)
+  Request = Data.define(:verb, :path, :query, :headers, :body)
 
   attr_reader :requests
 
@@ -47,7 +47,8 @@ class FakeAPI
   private
 
   def answer(request, response)
-    @requests << Request.new(path: request.request_uri.path, query: request.query, headers: request.header)
+    @requests << Request.new(verb: request.request_method, path: request.request_uri.path, query: request.query,
+                             headers: request.header, body: request.body)
     status, body, headers, wait = @replies.shift || [500, "no reply queued", {}, nil]
 
     if wait

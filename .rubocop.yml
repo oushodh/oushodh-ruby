@@ -22,17 +22,21 @@ Style/IfUnlessModifier:
 Style/GuardClause:
   Enabled: false
 
-# `q` is the API's own parameter name.
+# `q` and `id` are the API's own parameter names.
 Naming/MethodParameterName:
-  AllowedNames: [q]
+  AllowedNames: [q, id]
 
 # `get_medicine` and `get_image` match the other Oushodh SDKs.
 Naming/AccessorMethodName:
   Enabled: false
 
 Metrics/ClassLength:
-  Max: 160
+  Max: 200
   Exclude: ["test/**/*"]
+
+# Keyword arguments are the API query parameters, so a list route can take many.
+Metrics/ParameterLists:
+  CountKeywordArgs: false
 
 Metrics/MethodLength:
   Max: 25

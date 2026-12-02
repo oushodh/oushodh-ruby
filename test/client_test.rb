@@ -32,6 +32,7 @@ class ClientTest < Minitest::Test
     "strength" => "500 mg",
     "generic_name" => "Paracetamol",
     "manufacturer" => "Beximco Pharmaceuticals PLC.",
+    "manufacturer_id" => 7,
     "last_updated" => "2026-11-09T15:27:34Z",
     "dgda_listed" => true,
     "medicine_type" => "allopathic",
@@ -95,6 +96,124 @@ class ClientTest < Minitest::Test
     client.list_medicines(updated_since: "2026-11-08T09:30:00Z")
 
     assert_equal({ "updated_since" => "2026-11-08T09:30:00Z" }, @api.requests.first.query)
+  end
+
+  def test_list_medicines_sends_the_filters_only_when_set
+    @api.reply(200, { "items" => [], "next" => nil, "total" => 0 })
+    @api.reply(200, { "items" => [], "next" => nil, "total" => 0 })
+
+    client.list_medicines(generic: "Paracetamol", form: "Tablet", manufacturer: 7)
+    client.list_medicines(limit: 5)
+
+    assert_equal({ "generic" => "Paracetamol", "form" => "Tablet", "manufacturer" => "7" }, @api.requests[0].query)
+    assert_equal({ "limit" => "5" }, @api.requests[1].query)
+  end
+
+  def test_medicines_passes_the_filters_on_every_page
+    @api.reply(200, { "items" => [MEDICINE], "next" => "c2", "total" => 2 })
+    @api.reply(200, { "items" => [MEDICINE], "next" => nil, "total" => 2 })
+
+    client.medicines(generic: "Paracetamol", manufacturer: 7).to_a
+
+    assert_equal(%w[Paracetamol Paracetamol], @api.requests.map { |request| request.query["generic"] })
+    assert_equal(%w[7 7], @api.requests.map { |request| request.query["manufacturer"] })
+  end
+
+  def test_medicine_reads_manufacturer_id
+    @api.reply(200, { "items" => [MEDICINE], "next" => nil, "total" => 1 })
+
+    assert_equal 7, client.list_medicines.items.first.manufacturer_id
+  end
+
+  def test_lookup_medicines_posts_the_refs
+    @api.reply(200, { "items" => [
+                 { "ref" => "MED-012933", "medicine" => MEDICINE },
+                 { "ref" => "MED-0", "medicine" => nil, "error" => { "code" => "not_found", "message" => "No" } }
+               ] })
+
+    result = client.lookup_medicines(%w[MED-012933 MED-0])
+    request = @api.requests.first
+
+    assert_equal "POST", request.verb
+    assert_equal "/v1/medicines/lookup", request.path
+    assert_equal({ "refs" => %w[MED-012933 MED-0] }, JSON.parse(request.body))
+    assert_equal ["application/json"], request.headers["content-type"]
+    assert_equal ["Bearer #{KEY}"], request.headers["authorization"]
+    assert_equal "Napa 500 mg Tablet", result.items[0].medicine.product_name
+    assert_nil result.items[0].error
+    assert_nil result.items[1].medicine
+    assert_equal "not_found", result.items[1].error.code
+    assert_equal "MED-0", result.items[1].ref
+  end
+
+  def test_lookup_medicines_retries_like_a_get
+    @api.reply(500, error_body("internal"))
+    @api.reply(200, { "items" => [] })
+
+    client.lookup_medicines(["MED-1"])
+
+    assert_equal %w[POST POST], @api.requests.map(&:verb)
+    assert_equal 1, @slept.size
+  end
+
+  MANUFACTURER = {
+    "id" => 7,
+    "name" => "Beximco Pharmaceuticals PLC.",
+    "names" => [{ "name" => "Beximco Pharma", "role" => "division" }],
+    "dgda_listed" => true,
+    "address" => nil,
+    "licence" => "123",
+    "licence_bio" => nil,
+    "licence_non_bio" => nil,
+    "licence_valid_until" => nil,
+    "dgda_status" => nil,
+    "medicine_type" => "allopathic",
+    "website" => "https://www.example.com",
+    "about" => { "paragraphs" => ["One."], "reviewed" => false },
+    "medicines" => 120,
+    "updated_at" => "2026-11-09T15:27:34Z"
+  }.freeze
+
+  def test_list_manufacturers
+    @api.reply(200, { "items" => [MANUFACTURER], "next" => "c2", "total" => 2 })
+
+    page = client.list_manufacturers(limit: 1, cursor: "c1", updated_since: "2026-11-08T09:30:00Z")
+    manufacturer = page.items.first
+
+    assert_equal "/v1/manufacturers", @api.requests.first.path
+    assert_equal({ "limit" => "1", "cursor" => "c1", "updated_since" => "2026-11-08T09:30:00Z" },
+                 @api.requests.first.query)
+    assert_equal "c2", page.next
+    assert_equal 2, page.total
+    assert_equal 7, manufacturer.id
+    assert_equal "division", manufacturer.names.first.role
+    assert_equal ["One."], manufacturer.about.paragraphs
+    refute manufacturer.about.reviewed
+    assert_nil manufacturer.address
+  end
+
+  def test_manufacturers_pages_to_the_end
+    @api.reply(200, { "items" => [MANUFACTURER], "next" => "c2", "total" => 2 })
+    @api.reply(200, { "items" => [MANUFACTURER], "next" => nil, "total" => 2 })
+
+    assert_equal 2, client.manufacturers(limit: 1).to_a.size
+    assert_equal "c2", @api.requests[1].query["cursor"]
+  end
+
+  def test_get_manufacturer
+    @api.reply(200, MANUFACTURER.merge("about" => nil))
+
+    manufacturer = client.get_manufacturer(7)
+
+    assert_equal "/v1/manufacturers/7", @api.requests.first.path
+    assert_equal "Beximco Pharmaceuticals PLC.", manufacturer.name
+    assert_nil manufacturer.about
+  end
+
+  def test_get_manufacturer_not_found
+    @api.reply(404, error_body("not_found"))
+
+    assert_raises(Oushodh::NotFoundError) { client.get_manufacturer(999) }
   end
 
   def test_models_read_fields_and_keep_unknown_ones
@@ -199,7 +318,7 @@ class ClientTest < Minitest::Test
     families = {
       400 => [Oushodh::BadRequestError, "bad_request"],
       401 => [Oushodh::AuthenticationError, "unauthorized"],
-      403 => [Oushodh::PermissionDeniedError, "plan_limit"],
+      403 => [Oushodh::PermissionDeniedError, "plan_expired"],
       404 => [Oushodh::NotFoundError, "not_found"],
       429 => [Oushodh::RateLimitError, "quota_exceeded"],
       500 => [Oushodh::InternalServerError, "internal"]
