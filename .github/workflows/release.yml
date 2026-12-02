@@ -37,6 +37,9 @@ jobs:
               -H "Content-Type: application/json" --data @- | jq -r .rubygems_api_key)
           echo "::add-mask::$key"
           echo "GEM_HOST_API_KEY=$key" >> "$GITHUB_ENV"
+      # The wait for the new version (rubygems-await) crashes on Ruby 4.0 with a NoMethodError after the push
+      # succeeded, so the run went red on a good release (v0.3.0). The push step already fails on a refused gem.
       - uses: rubygems/release-gem@v1.4.1
         with:
           setup-trusted-publisher: false
+          await-release: false
