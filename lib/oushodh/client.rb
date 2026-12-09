@@ -84,6 +84,11 @@ module Oushodh
       SearchResult.new(get_json("/v1/medicines/search", { q: query, limit: limit }))
     end
 
+    # Exact GTIN lookup. The API validates the check digit and returns reviewed package matches only.
+    def search_by_barcode(code, limit: nil, offset: nil, expand: nil)
+      SearchResult.new(get_json("/v1/medicines/barcode", { code: code, limit: limit, offset: offset, expand: expand }))
+    end
+
     def get_medicine(ref)
       MedicineDetail.new(get_json("/v1/medicines/#{escape(ref)}"))
     end

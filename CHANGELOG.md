@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add `search_by_barcode` for exact GTIN lookup with paging and manufacturer expansion.
+
 ## 0.4.0 (2 Dec, 2026)
 
 - **Breaking:** `Medicine#manufacturer` is now the `Manufacturer` object (the same one `get_manufacturer` returns) or
