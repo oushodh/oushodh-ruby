@@ -290,6 +290,20 @@ class ClientTest < Minitest::Test
     assert_equal "Napa", result.items.first.brand
   end
 
+  def test_search_by_barcode
+    @api.reply(200, { "items" => [MEDICINE], "total" => 1 })
+
+    result = client.search_by_barcode("036000291452", limit: 5, offset: 10, expand: "manufacturer")
+    request = @api.requests.first
+
+    assert_equal "/v1/medicines/barcode", request.path
+    assert_equal(
+      { "code" => "036000291452", "limit" => "5", "offset" => "10", "expand" => "manufacturer" },
+      request.query
+    )
+    assert_equal 1, result.total
+  end
+
   def test_get_medicine_escapes_the_ref_and_reads_the_monograph
     monograph = { "source" => "example_source", "indications" => "Fever", "composition" => nil }
 
