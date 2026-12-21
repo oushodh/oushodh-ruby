@@ -343,10 +343,11 @@ class ClientTest < Minitest::Test
     families = {
       400 => [Oushodh::BadRequestError, "bad_request"],
       401 => [Oushodh::AuthenticationError, "unauthorized"],
-      403 => [Oushodh::PermissionDeniedError, "plan_expired"],
+      403 => [Oushodh::PermissionDeniedError, "plan_required"],
       404 => [Oushodh::NotFoundError, "not_found"],
       429 => [Oushodh::RateLimitError, "quota_exceeded"],
-      500 => [Oushodh::InternalServerError, "internal"]
+      500 => [Oushodh::InternalServerError, "internal"],
+      413 => [Oushodh::Error, "body_too_large"]
     }
 
     families.each do |status, (kind, code)|
@@ -379,6 +380,20 @@ class ClientTest < Minitest::Test
     assert_in_delta 86_400.0, error.retry_after
     assert_empty @slept
     assert_equal 1, @api.requests.length
+  end
+
+  def test_daily_codes_are_raised_at_once
+    %w[daily_page_limit sweep_paused daily_limit].each do |code|
+      @api.reply(429, error_body(code), headers: { "Retry-After" => "40000" })
+
+      error = assert_raises(Oushodh::RateLimitError) { client.meta }
+
+      assert_equal code, error.code
+      assert_in_delta 40_000.0, error.retry_after
+    end
+
+    assert_empty @slept
+    assert_equal 3, @api.requests.length
   end
 
   def test_server_error_is_retried_then_succeeds

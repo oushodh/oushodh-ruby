@@ -93,7 +93,7 @@ module Oushodh
       MedicineDetail.new(get_json("/v1/medicines/#{escape(ref)}"))
     end
 
-    # Up to 100 medicines by ID, old ID or UUID in one call. Each ref counts as one request against your minute
+    # Up to 10 medicines by ID, old ID or UUID in one call. Each ref counts as one request against your minute
     # and month limits. The items come back in the order of `refs`, each with a `medicine` or an `error`.
     def lookup_medicines(refs)
       LookupResult.new(get_json("/v1/medicines/lookup", {}, body: JSON.generate({ refs: refs })))
