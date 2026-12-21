@@ -113,9 +113,9 @@ The client never prints your key: `inspect` and `to_s` leave it out, and no erro
 | Method                                                                                 | Route                           | Returns                                   |
 | -------------------------------------------------------------------------------------- | ------------------------------- | ----------------------------------------- |
 | `meta`                                                                                 | `GET /v1/meta`                  | `Meta`                                    |
-| `list_medicines(limit:, cursor:, updated_since:, q:, generic:, form:, manufacturer:)` | `GET /v1/medicines`             | `Page`                                    |
-| `medicines(limit:, updated_since:, q:, generic:, form:, manufacturer:)`                | `GET /v1/medicines`, each page  | an `Enumerator` of `Medicine`             |
-| `search(q, limit:)`                                                                    | `GET /v1/medicines/search`      | `SearchResult`                            |
+| `list_medicines(limit:, cursor:, updated_since:, q:, generic:, form:, manufacturer:, type:, dgda_listed:)` | `GET /v1/medicines`             | `Page`                                    |
+| `medicines(limit:, updated_since:, q:, generic:, form:, manufacturer:, type:, dgda_listed:)`                | `GET /v1/medicines`, each page  | an `Enumerator` of `Medicine`             |
+| `search(q, limit:, offset:, form:, manufacturer:, type:, dgda_listed:)`                                                                    | `GET /v1/medicines/search`      | `SearchResult`                            |
 | `get_medicine(ref)`                                                                    | `GET /v1/medicines/{ref}`       | `MedicineDetail`                          |
 | `lookup_medicines(refs)`                                                               | `POST /v1/medicines/lookup`     | `LookupResult`                            |
 | `list_manufacturers(limit:, cursor:, updated_since:)`                                  | `GET /v1/manufacturers`         | `ManufacturerPage`                        |
@@ -142,9 +142,11 @@ meta.last_import # when the data was last imported, such as "2026-11-09T15:27:40
 ### list_medicines
 
 One page of medicines. `limit:` is 1 to 10 (default 10). A bigger number returns 10. `q:` filters by name, and `updated_since:` keeps only
-medicines changed at or after a time. Three more filters are sent only when set: `generic:` keeps the medicines with
+medicines changed at or after a time. Five more filters are sent only when set: `generic:` keeps the medicines with
 that generic name, `form:` the ones in that dosage form, and `manufacturer:` the ones a manufacturer makes (a
-manufacturer's ID, a medicine's `manufacturer&.id`).
+manufacturer's ID, a medicine's `manufacturer&.id`). `type:` keeps one register: `"allopathic"`, `"homoeopathic"`,
+`"herbal"`, `"ayurvedic"` or `"unani"` (a String or a Symbol). `dgda_listed:` is `true` for medicines on a DGDA
+register and `false` for the rest.
 
 ```ruby
 page = client.list_medicines(limit: 10, q: "paracetamol")
@@ -156,6 +158,7 @@ page.next       # pass it back as cursor:, or nil on the last page
 following = client.list_medicines(limit: 10, q: "paracetamol", cursor: page.next)
 
 client.list_medicines(generic: "Paracetamol", form: "Tablet", manufacturer: 7)
+client.list_medicines(type: :herbal, dgda_listed: true)
 ```
 
 ### medicines
@@ -178,7 +181,17 @@ result.items.first&.product_name
 result.total # every match, including those past limit
 ```
 
-Search has no cursor. To page every match, use `medicines(q: ...)`.
+`offset:` skips that many matches, from 0, so you can page through them. `form:`, `manufacturer:`, `type:` and
+`dgda_listed:` filter as they do for `list_medicines`. Each is sent only when set.
+
+```ruby
+page_two = client.search("napa", limit: 10, offset: 10, type: :allopathic, dgda_listed: true)
+```
+
+Every medicine has `display_brand`, the brand to show people. It is `brand` with the dosage form and strength removed,
+when its own fields already state them. It is the same as `brand` when nothing needed a change.
+
+To page every match with a cursor, use `medicines(q: ...)`.
 
 ### get_medicine
 

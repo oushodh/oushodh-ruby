@@ -27,6 +27,7 @@ class ClientTest < Minitest::Test
     "id" => "MED-012933",
     "uuid" => "01a1ba6f-f4d6-7143-ac84-9376f520eef8",
     "brand" => "Napa",
+    "display_brand" => "Napa",
     "category" => nil,
     "product_name" => "Napa 500 mg Tablet",
     "product_image" => nil,
@@ -288,6 +289,43 @@ class ClientTest < Minitest::Test
     assert_equal({ "q" => "napa", "limit" => "5" }, request.query)
     assert_equal 42, result.total
     assert_equal "Napa", result.items.first.brand
+  end
+
+  def test_search_sends_offset_and_filters_only_when_set
+    2.times { @api.reply(200, { "items" => [], "total" => 0 }) }
+
+    client.search("napa", limit: 10, offset: 20, form: "Tablet", manufacturer: 42, type: :allopathic,
+                          dgda_listed: false)
+    client.search("napa")
+
+    assert_equal(
+      { "q" => "napa", "limit" => "10", "offset" => "20", "form" => "Tablet", "manufacturer" => "42",
+        "type" => "allopathic", "dgda_listed" => "false" },
+      @api.requests[0].query
+    )
+    assert_equal({ "q" => "napa" }, @api.requests[1].query)
+  end
+
+  def test_list_medicines_sends_type_and_dgda_listed
+    2.times { @api.reply(200, { "items" => [], "next" => nil, "total" => 0 }) }
+
+    client.list_medicines(type: "herbal", dgda_listed: true)
+    client.medicines(type: "unani", dgda_listed: false).to_a
+
+    assert_equal({ "type" => "herbal", "dgda_listed" => "true" }, @api.requests[0].query)
+    assert_equal({ "type" => "unani", "dgda_listed" => "false" }, @api.requests[1].query)
+  end
+
+  def test_display_brand_is_present_null_or_absent
+    absent = MEDICINE.except("display_brand")
+    items = [MEDICINE.merge("display_brand" => "Napa Extra"), MEDICINE.merge("display_brand" => nil), absent]
+    @api.reply(200, { "items" => items, "total" => 3 })
+
+    found = client.search("napa").items
+
+    assert_equal "Napa Extra", found[0].display_brand
+    assert_nil found[1].display_brand
+    assert_nil found[2].display_brand
   end
 
   def test_search_by_barcode
