@@ -48,28 +48,30 @@ module Oushodh
     end
 
     # `generic:` and `form:` keep the medicines with that generic name or dosage form. `manufacturer:` is a
-    # manufacturer's ID.
+    # manufacturer's ID. `type:` is a register (`"allopathic"`, `"homoeopathic"`, `"herbal"`, `"ayurvedic"` or
+    # `"unani"`, a String or a Symbol). `dgda_listed:` is true for medicines on a DGDA register, false for the rest.
     def list_medicines(limit: nil, cursor: nil, updated_since: nil, q: nil, generic: nil, form: nil,
-                       manufacturer: nil)
+                       manufacturer: nil, type: nil, dgda_listed: nil)
       params = { limit: limit, cursor: cursor, updated_since: format_since(updated_since), q: q,
-                 generic: generic, form: form, manufacturer: manufacturer }
+                 generic: generic, form: form, manufacturer: manufacturer, type: type, dgda_listed: dgda_listed }
 
       Page.new(get_json("/v1/medicines", params))
     end
 
     # Every medicine, page after page to the end. Without a block it returns an Enumerator that fetches each
     # page only when it is needed.
-    def medicines(limit: nil, updated_since: nil, q: nil, generic: nil, form: nil, manufacturer: nil, &block)
+    def medicines(limit: nil, updated_since: nil, q: nil, generic: nil, form: nil, manufacturer: nil, type: nil,
+                  dgda_listed: nil, &block)
       unless block_given?
         return enum_for(:medicines, limit: limit, updated_since: updated_since, q: q, generic: generic,
-                                    form: form, manufacturer: manufacturer)
+                                    form: form, manufacturer: manufacturer, type: type, dgda_listed: dgda_listed)
       end
 
       cursor = nil
 
       loop do
         page = list_medicines(limit: limit, cursor: cursor, updated_since: updated_since, q: q, generic: generic,
-                              form: form, manufacturer: manufacturer)
+                              form: form, manufacturer: manufacturer, type: type, dgda_listed: dgda_listed)
 
         page.items.each(&block)
         cursor = page.next
@@ -80,8 +82,12 @@ module Oushodh
       end
     end
 
-    def search(query, limit: nil)
-      SearchResult.new(get_json("/v1/medicines/search", { q: query, limit: limit }))
+    # `offset:` skips that many matches, to page through them. The filters work as in `list_medicines`.
+    def search(query, limit: nil, offset: nil, form: nil, manufacturer: nil, type: nil, dgda_listed: nil)
+      params = { q: query, limit: limit, offset: offset, form: form, manufacturer: manufacturer, type: type,
+                 dgda_listed: dgda_listed }
+
+      SearchResult.new(get_json("/v1/medicines/search", params))
     end
 
     # Exact GTIN lookup. The API validates the check digit and returns reviewed package matches only.
@@ -93,7 +99,7 @@ module Oushodh
       MedicineDetail.new(get_json("/v1/medicines/#{escape(ref)}"))
     end
 
-    # Up to 100 medicines by ID, old ID or UUID in one call. Each ref counts as one request against your minute
+    # Up to 10 medicines by ID, old ID or UUID in one call. Each ref counts as one request against your minute
     # and month limits. The items come back in the order of `refs`, each with a `medicine` or an `error`.
     def lookup_medicines(refs)
       LookupResult.new(get_json("/v1/medicines/lookup", {}, body: JSON.generate({ refs: refs })))

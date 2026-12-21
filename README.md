@@ -44,7 +44,7 @@ Then run `bundle install`. Without Bundler, run `gem install oushodh`.
 ## Get an API key
 
 Sign up at [app.oushodh.dev/sign-up](https://app.oushodh.dev/sign-up) with your email or Google. A new account starts
-free: one key on a test app, 1,000 requests a month and 10 a minute. On the API keys page, add a test app, then make a
+free: one key on a test app, 300 requests a month and 10 a minute. On the API keys page, add a test app, then make a
 key for it. A key starts with `oush_` and is shown once, so copy it then. Keep it on your server: a key inside an
 app can be copied out of it. A production app needs a plan; plans start at $5 a month
 ([pricing](https://oushodh.dev/pricing)).
@@ -113,9 +113,9 @@ The client never prints your key: `inspect` and `to_s` leave it out, and no erro
 | Method                                                                                 | Route                           | Returns                                   |
 | -------------------------------------------------------------------------------------- | ------------------------------- | ----------------------------------------- |
 | `meta`                                                                                 | `GET /v1/meta`                  | `Meta`                                    |
-| `list_medicines(limit:, cursor:, updated_since:, q:, generic:, form:, manufacturer:)` | `GET /v1/medicines`             | `Page`                                    |
-| `medicines(limit:, updated_since:, q:, generic:, form:, manufacturer:)`                | `GET /v1/medicines`, each page  | an `Enumerator` of `Medicine`             |
-| `search(q, limit:)`                                                                    | `GET /v1/medicines/search`      | `SearchResult`                            |
+| `list_medicines(limit:, cursor:, updated_since:, q:, generic:, form:, manufacturer:, type:, dgda_listed:)` | `GET /v1/medicines`             | `Page`                                    |
+| `medicines(limit:, updated_since:, q:, generic:, form:, manufacturer:, type:, dgda_listed:)`                | `GET /v1/medicines`, each page  | an `Enumerator` of `Medicine`             |
+| `search(q, limit:, offset:, form:, manufacturer:, type:, dgda_listed:)`                                                                    | `GET /v1/medicines/search`      | `SearchResult`                            |
 | `get_medicine(ref)`                                                                    | `GET /v1/medicines/{ref}`       | `MedicineDetail`                          |
 | `lookup_medicines(refs)`                                                               | `POST /v1/medicines/lookup`     | `LookupResult`                            |
 | `list_manufacturers(limit:, cursor:, updated_since:)`                                  | `GET /v1/manufacturers`         | `ManufacturerPage`                        |
@@ -141,21 +141,24 @@ meta.last_import # when the data was last imported, such as "2026-11-09T15:27:40
 
 ### list_medicines
 
-One page of medicines. `limit:` is 1 to 500 (default 100). `q:` filters by name, and `updated_since:` keeps only
-medicines changed at or after a time. Three more filters are sent only when set: `generic:` keeps the medicines with
+One page of medicines. `limit:` is 1 to 10 (default 10). A bigger number returns 10. `q:` filters by name, and `updated_since:` keeps only
+medicines changed at or after a time. Five more filters are sent only when set: `generic:` keeps the medicines with
 that generic name, `form:` the ones in that dosage form, and `manufacturer:` the ones a manufacturer makes (a
-manufacturer's ID, a medicine's `manufacturer&.id`).
+manufacturer's ID, a medicine's `manufacturer&.id`). `type:` keeps one register: `"allopathic"`, `"homoeopathic"`,
+`"herbal"`, `"ayurvedic"` or `"unani"` (a String or a Symbol). `dgda_listed:` is `true` for medicines on a DGDA
+register and `false` for the rest.
 
 ```ruby
-page = client.list_medicines(limit: 100, q: "paracetamol")
+page = client.list_medicines(limit: 10, q: "paracetamol")
 
-page.items.size # up to 100
+page.items.size # up to 10
 page.total      # every match, across all pages
 page.next       # pass it back as cursor:, or nil on the last page
 
-following = client.list_medicines(limit: 100, q: "paracetamol", cursor: page.next)
+following = client.list_medicines(limit: 10, q: "paracetamol", cursor: page.next)
 
 client.list_medicines(generic: "Paracetamol", form: "Tablet", manufacturer: 7)
+client.list_medicines(type: :herbal, dgda_listed: true)
 ```
 
 ### medicines
@@ -168,7 +171,7 @@ client.medicines(q: "napa").each { |medicine| puts medicine.product_name }
 
 ### search
 
-The best matches for what a person typed, best match first. `limit:` is 1 to 50 (default 20). When `q` is an ID or a
+The best matches for what a person typed, best match first. `limit:` is 1 to 10 (default 10). When `q` is an ID or a
 UUID, the answer is that one medicine.
 
 ```ruby
@@ -178,7 +181,17 @@ result.items.first&.product_name
 result.total # every match, including those past limit
 ```
 
-Search has no cursor. To page every match, use `medicines(q: ...)`.
+`offset:` skips that many matches, from 0, so you can page through them. `form:`, `manufacturer:`, `type:` and
+`dgda_listed:` filter as they do for `list_medicines`. Each is sent only when set.
+
+```ruby
+page_two = client.search("napa", limit: 10, offset: 10, type: :allopathic, dgda_listed: true)
+```
+
+Every medicine has `display_brand`, the brand to show people. It is `brand` with the dosage form and strength removed,
+when its own fields already state them. It is the same as `brand` when nothing needed a change.
+
+To page every match with a cursor, use `medicines(q: ...)`.
 
 ### get_medicine
 
@@ -197,7 +210,7 @@ detail.monograph&.side_effects
 
 ### lookup_medicines
 
-Up to 100 medicines by ID in one call. Each ref is a medicine's ID in any profile, an old ID, or a UUID. The answer
+Up to 10 medicines by ID in one call. Each ref is a medicine's ID in any profile, an old ID, or a UUID. The answer
 keeps the order of `refs` and leaves out the monograph: use `get_medicine` for that. Each ref counts as one request
 against your minute and month limits, so a batch fits in what is left or is refused whole. A ref that finds no
 medicine does not fail the call: its item has `medicine` `nil` and an `error`.
@@ -214,17 +227,17 @@ result.items.each do |item|
 end
 ```
 
-Send 1 to 100 refs. The SDK does not check the count: the API answers `400 bad_request` for any other. It is a read,
+Send 1 to 10 refs. The SDK does not check the count: the API answers `400 bad_request` for any other. It is a read,
 so the SDK retries it as it retries a `GET`.
 
 ### list_manufacturers and manufacturers
 
-One page of manufacturers that make at least one medicine, in ID order. `limit:` is 1 to 500 (default 100), and
+One page of manufacturers that make at least one medicine, in ID order. `limit:` is 1 to 10 (default 10), and
 `updated_since:` keeps only manufacturers changed at or after a time. `manufacturers` pages to the end, as
 `medicines` does.
 
 ```ruby
-page = client.list_manufacturers(limit: 100)
+page = client.list_manufacturers(limit: 10)
 
 page.items.first.name # the name as the DGDA register spells it
 page.total            # every manufacturer, across all pages
@@ -277,10 +290,10 @@ medicine.to_h
 
 ## Search by barcode
 
-Use `search_by_barcode` for exact GTIN lookup. Pass the digits as a string to preserve leading zeroes. The API validates the check digit and returns reviewed package matches only. `limit` is 1 to 50 (default 20), `offset` defaults to 0, and `expand` may be `manufacturer`.
+Use `search_by_barcode` for exact GTIN lookup. Pass the digits as a string to preserve leading zeroes. The API validates the check digit and returns reviewed package matches only. `limit` is 1 to 10 (default 10), and `offset` defaults to 0. `expand: "manufacturer"` needs a paid plan: a free key gets `403 plan_required`.
 
 ```ruby
-result = client.search_by_barcode("036000291452", limit: 5, offset: 10, expand: "manufacturer")
+result = client.search_by_barcode("036000291452", limit: 5, offset: 10)
 ```
 
 The result uses the same `items` and `total` shape as medicine search. A match identifies a product/package; it does not verify a particular pack's authenticity, batch, or expiry.
@@ -294,7 +307,7 @@ is `nil` on the last page.
 returns an `Enumerator` that fetches each page only when it needs it:
 
 ```ruby
-client.medicines(limit: 500) do |medicine|
+client.medicines(limit: 10) do |medicine|
   save(medicine)
 end
 
@@ -311,7 +324,7 @@ Copy the whole database once, then fetch only what changed.
 ```ruby
 since = load_last_sync # such as "2026-11-08T09:30:00Z", or nil the first time
 
-client.medicines(limit: 500, updated_since: since).each do |medicine|
+client.medicines(limit: 10, updated_since: since).each do |medicine|
   upsert(medicine.uuid, medicine.to_h)
   since = [since, medicine.last_updated].compact.max
 end
@@ -329,18 +342,20 @@ Every error is an `Oushodh::Error`. It has `status` (the HTTP status), `code` (t
 Match on `code` or on the class, never on `message`: the message is for people and may change. When an error answer
 is not JSON, `code` is `nil` and `message` is `HTTP <status>`.
 
-| Class                            | Status | `code`                             | Retried             |
-| -------------------------------- | ------ | ---------------------------------- | ------------------- |
-| `Oushodh::BadRequestError`       | 400    | `bad_request`                      | no                  |
-| `Oushodh::AuthenticationError`   | 401    | `unauthorized`                     | no                  |
-| `Oushodh::PermissionDeniedError` | 403    | `plan_expired`                     | no                  |
-| `Oushodh::NotFoundError`         | 404    | `not_found`                        | no                  |
-| `Oushodh::RateLimitError`        | 429    | `rate_limited` or `quota_exceeded` | `rate_limited` only |
-| `Oushodh::InternalServerError`   | 5xx    | `internal`                         | yes                 |
+| Class                            | Status | `code`                                                                       | Retried             |
+| -------------------------------- | ------ | ---------------------------------------------------------------------------- | ------------------- |
+| `Oushodh::BadRequestError`       | 400    | `bad_request` or `invalid_cursor`                                            | no                  |
+| `Oushodh::AuthenticationError`   | 401    | `unauthorized`                                                               | no                  |
+| `Oushodh::PermissionDeniedError` | 403    | `plan_required` or `plan_expired`                                            | no                  |
+| `Oushodh::NotFoundError`         | 404    | `not_found`                                                                  | no                  |
+| `Oushodh::Error`                 | 413    | `body_too_large`                                                             | no                  |
+| `Oushodh::RateLimitError`        | 429    | `rate_limited`, `quota_exceeded`, `daily_page_limit`, `sweep_paused` or `daily_limit` | `rate_limited` only |
+| `Oushodh::InternalServerError`   | 5xx    | `internal` or `busy`                                                         | yes                 |
 | `Oushodh::ConnectionError`       | none   | none: the network failed           | yes                 |
 | `Oushodh::TimeoutError`          | none   | none: the request timed out        | yes                 |
 
-`TimeoutError` is a kind of `ConnectionError`. `RateLimitError#retry_after` holds the `Retry-After` seconds.
+`TimeoutError` is a kind of `ConnectionError`. `RateLimitError#retry_after` holds the `Retry-After` seconds. Only
+`rate_limited` is worth waiting for: the other `429` codes run to the month end or to midnight in Asia/Dhaka.
 
 ```ruby
 begin
@@ -364,12 +379,15 @@ Every route is a read (`lookup_medicines` is a `POST`, but it only reads), so th
 Your plan sets how many requests each key may make in a minute (60 a minute on Developer). Over that limit, the API
 answers `429 rate_limited` with a `Retry-After` header.
 
-An account with no plan is on the free tier: test apps only, one key, 10 requests a minute and 1,000 a month for the
-whole account. On a plan, a test app's keys run at 10 a minute and share 5,000 requests a month.
+An account with no plan is on the free tier: test apps only, one key, 10 requests a minute and 300 a month for the
+whole account. On a plan, a test app's keys run at 10 a minute and share the plan's monthly requests.
 
 Your plan also sets how many requests your account may make in a month. When they are used up, the API answers
 `429 quota_exceeded` until the next month. The SDK raises it at once and never waits. Its `retry_after` holds the
 seconds to the next month.
+
+`429 daily_page_limit`, `429 sweep_paused` and `429 daily_limit` are raised at once too. Their `retry_after` runs to
+midnight in Asia/Dhaka, up to 86,400 seconds. Stop, and read again the next day.
 
 ```ruby
 begin
@@ -384,9 +402,9 @@ end
 ## Plans
 
 Every plan reads every medicine: lists, search, lookups by ID, images and `updated_since` sync. Plans differ in
-requests a month, requests a minute per key, the number of API keys, and how many production apps the licence allows
-(Developer 1, Team up to 5, Agency unlimited, Custom as agreed in writing). The production-app limit is a licence
-term: the API does not enforce it.
+requests a month, requests a minute per key, the number of API keys, and how many production apps the plan allows
+(Developer 1, Team up to 5, Custom as agreed in writing). A production app over the limit gets `403 app_limit`
+from the portal. Manufacturer endpoints and `expand` need a paid plan: a free key gets `403 plan_required`.
 
 An ended plan, or a production app's key with no plan, raises `Oushodh::PermissionDeniedError` with `code`
 `plan_expired`: the free tier runs test apps only.

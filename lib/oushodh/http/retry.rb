@@ -11,7 +11,8 @@ module Oushodh
         return nil
       end
 
-      # quota_exceeded waits until next month, so only rate_limited is retried.
+      # quota_exceeded waits until next month and the daily codes until midnight in Asia/Dhaka,
+      # so only rate_limited is retried.
       if error.is_a?(RateLimitError)
         return error.code == "rate_limited" ? error.retry_after || backoff(attempt) : nil
       end
