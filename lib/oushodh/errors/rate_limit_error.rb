@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Oushodh
-  # Any 429: `rate_limited`, `quota_exceeded`, `daily_page_limit`, `sweep_paused` or `daily_limit`.
+  # Any 429: `rate_limited`, `quota_exceeded`, `daily_page_limit`, `daily_search_limit`, `sweep_paused` or `daily_limit`.
   # `retry_after` is in seconds. Only `rate_limited` is retried.
   class RateLimitError < Error
     attr_reader :retry_after

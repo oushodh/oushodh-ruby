@@ -116,6 +116,7 @@ The client never prints your key: `inspect` and `to_s` leave it out, and no erro
 | `list_medicines(limit:, cursor:, updated_since:, q:, generic:, form:, manufacturer:, type:, dgda_listed:)` | `GET /v1/medicines`             | `Page`                                    |
 | `medicines(limit:, updated_since:, q:, generic:, form:, manufacturer:, type:, dgda_listed:)`                | `GET /v1/medicines`, each page  | an `Enumerator` of `Medicine`             |
 | `search(q, limit:, offset:, form:, manufacturer:, type:, dgda_listed:)`                                                                    | `GET /v1/medicines/search`      | `SearchResult`                            |
+| `search_by_barcode(code, limit:, offset:, expand:)` | `GET /v1/medicines/barcode` | `Oushodh::SearchResult` |
 | `get_medicine(ref)`                                                                    | `GET /v1/medicines/{ref}`       | `MedicineDetail`                          |
 | `lookup_medicines(refs)`                                                               | `POST /v1/medicines/lookup`     | `LookupResult`                            |
 | `list_manufacturers(limit:, cursor:, updated_since:)`                                  | `GET /v1/manufacturers`         | `ManufacturerPage`                        |
@@ -349,7 +350,7 @@ is not JSON, `code` is `nil` and `message` is `HTTP <status>`.
 | `Oushodh::PermissionDeniedError` | 403    | `plan_required` or `plan_expired`                                            | no                  |
 | `Oushodh::NotFoundError`         | 404    | `not_found`                                                                  | no                  |
 | `Oushodh::Error`                 | 413    | `body_too_large`                                                             | no                  |
-| `Oushodh::RateLimitError`        | 429    | `rate_limited`, `quota_exceeded`, `daily_page_limit`, `sweep_paused` or `daily_limit` | `rate_limited` only |
+| `Oushodh::RateLimitError`        | 429    | `rate_limited`, `quota_exceeded`, `daily_page_limit`, `daily_search_limit`, `sweep_paused` or `daily_limit` | `rate_limited` only |
 | `Oushodh::InternalServerError`   | 5xx    | `internal` or `busy`                                                         | yes                 |
 | `Oushodh::ConnectionError`       | none   | none: the network failed           | yes                 |
 | `Oushodh::TimeoutError`          | none   | none: the request timed out        | yes                 |
@@ -386,8 +387,8 @@ Your plan also sets how many requests your account may make in a month. When the
 `429 quota_exceeded` until the next month. The SDK raises it at once and never waits. Its `retry_after` holds the
 seconds to the next month.
 
-`429 daily_page_limit`, `429 sweep_paused` and `429 daily_limit` are raised at once too. Their `retry_after` runs to
-midnight in Asia/Dhaka, up to 86,400 seconds. Stop, and read again the next day.
+`429 daily_page_limit`, `429 daily_search_limit`, `429 sweep_paused` and `429 daily_limit` are raised at once too. Their
+`retry_after` runs to midnight in Asia/Dhaka, up to 86,400 seconds. Stop, and read again the next day.
 
 ```ruby
 begin
