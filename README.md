@@ -36,7 +36,7 @@ The full API reference is at [oushodh.dev/docs](https://oushodh.dev/docs).
 Install it from [RubyGems](https://rubygems.org/gems/oushodh). Add this line to your `Gemfile`:
 
 ```ruby
-gem "oushodh", "~> 0.4"
+gem "oushodh", "~> 0.6"
 ```
 
 Then run `bundle install`. Without Bundler, run `gem install oushodh`.
@@ -61,7 +61,7 @@ client = Oushodh::Client.new # reads OUSHODH_API_KEY
 result = client.search("napa 500", limit: 5)
 
 result.items.each do |medicine|
-  puts [medicine.id, medicine.product_name, medicine.prices.strip&.amount].join(" ")
+  puts [medicine.id, medicine.product_name, medicine.price, medicine.price_per].join(" ")
 end
 
 detail = client.get_medicine("MED-012933")
@@ -110,22 +110,40 @@ The client never prints your key: `inspect` and `to_s` leave it out, and no erro
 
 ## Methods
 
-| Method                                                                                 | Route                           | Returns                                   |
-| -------------------------------------------------------------------------------------- | ------------------------------- | ----------------------------------------- |
-| `meta`                                                                                 | `GET /v1/meta`                  | `Meta`                                    |
-| `list_medicines(limit:, cursor:, updated_since:, q:, generic:, form:, manufacturer:, type:, dgda_listed:)` | `GET /v1/medicines`             | `Page`                                    |
-| `medicines(limit:, updated_since:, q:, generic:, form:, manufacturer:, type:, dgda_listed:)`                | `GET /v1/medicines`, each page  | an `Enumerator` of `Medicine`             |
-| `search(q, limit:, offset:, form:, manufacturer:, type:, dgda_listed:)`                                                                    | `GET /v1/medicines/search`      | `SearchResult`                            |
-| `search_by_barcode(code, limit:, offset:, expand:)` | `GET /v1/medicines/barcode` | `Oushodh::SearchResult` |
-| `get_medicine(ref)`                                                                    | `GET /v1/medicines/{ref}`       | `MedicineDetail`                          |
-| `lookup_medicines(refs)`                                                               | `POST /v1/medicines/lookup`     | `LookupResult`                            |
-| `list_manufacturers(limit:, cursor:, updated_since:)`                                  | `GET /v1/manufacturers`         | `ManufacturerPage`                        |
-| `manufacturers(limit:, updated_since:)`                                                | `GET /v1/manufacturers`, each page | an `Enumerator` of `Manufacturer`      |
-| `get_manufacturer(id)`                                                                 | `GET /v1/manufacturers/{id}`    | `Manufacturer`                            |
-| `image_url(file)`                                                                      | none                            | the picture's address, as a `String`      |
-| `get_image(file)`                                                                      | `GET /v1/images/{file}`         | the picture's bytes, as a binary `String` |
+| Method                                                                                                                     | Route                              | Returns                                   |
+| -------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ----------------------------------------- |
+| `meta`                                                                                                                     | `GET /v1/meta`                     | `Meta`                                    |
+| `list_medicines(limit:, cursor:, updated_since:, q:, generic:, form:, manufacturer:, type:, dgda_listed:, view:, expand:)` | `GET /v1/medicines`                | `Page`                                    |
+| `medicines(limit:, updated_since:, q:, generic:, form:, manufacturer:, type:, dgda_listed:, view:, expand:)`               | `GET /v1/medicines`, each page     | an `Enumerator` of `MedicineCard`         |
+| `search(q, limit:, offset:, form:, manufacturer:, type:, dgda_listed:, view:, expand:)`                                    | `GET /v1/medicines/search`         | `SearchResult`                            |
+| `search_by_barcode(code, limit:, offset:, expand:)`                                                                        | `GET /v1/medicines/barcode`        | `FullSearchResult`                        |
+| `get_medicine(ref, expand:)`                                                                                               | `GET /v1/medicines/{ref}`          | `MedicineDetail`                          |
+| `lookup_medicines(refs, expand:)`                                                                                          | `POST /v1/medicines/lookup`        | `LookupResult`                            |
+| `list_manufacturers(limit:, cursor:, updated_since:, view:)`                                                               | `GET /v1/manufacturers`            | `ManufacturerPage`                        |
+| `manufacturers(limit:, updated_since:, view:)`                                                                             | `GET /v1/manufacturers`, each page | an `Enumerator` of `ManufacturerCard`     |
+| `get_manufacturer(id)`                                                                                                     | `GET /v1/manufacturers/{id}`       | `Manufacturer`                            |
+| `image_url(file)`                                                                                                          | none                               | the picture's address, as a `String`      |
+| `get_image(file)`                                                                                                          | `GET /v1/images/{file}`            | the picture's bytes, as a binary `String` |
 
 Every keyword is optional.
+
+### Short and whole records
+
+Lists and name search give a short record for each medicine, a `MedicineCard`: `id`, `uuid`, `product_name`, `brand`,
+`strength`, `dosage_form`, `generic_name`, `manufacturer`, `price`, `price_per`, `product_image` and `last_updated`.
+Manufacturer lists give a `ManufacturerCard`: `id`, `name`, `medicine_type`, `medicines` and `updated_at`.
+
+`get_medicine`, `lookup_medicines`, `search_by_barcode` and `get_manufacturer` give the whole record. On a paid plan,
+`view: "full"` gives whole records on lists and search too, as `Medicine` or `Manufacturer`:
+
+```ruby
+page = client.list_medicines(view: "full")
+
+page.items.first.prices.strip&.amount
+```
+
+A medicine's `manufacturer` holds its `id` and `name`, or is `nil` when the medicine has none on record. On a paid
+plan, `expand: "manufacturer"` puts the whole manufacturer there. Without it, the other readers are `nil`.
 
 ### meta
 
@@ -189,7 +207,7 @@ result.total # every match, including those past limit
 page_two = client.search("napa", limit: 10, offset: 10, type: :allopathic, dgda_listed: true)
 ```
 
-Every medicine has `display_brand`, the brand to show people. It is `brand` with the dosage form and strength removed,
+A whole record has `display_brand`, the brand to show people. It is `brand` with the dosage form and strength removed,
 when its own fields already state them. It is the same as `brand` when nothing needed a change.
 
 To page every match with a cursor, use `medicines(q: ...)`.
@@ -273,10 +291,9 @@ client.get_image("<file>.jpg") # => the picture's bytes
 
 ## Models
 
-`Meta`, `Page`, `SearchResult`, `Medicine`, `MedicineDetail`, `Monograph`, `Prices`, `LookupResult` (items of
-`LookupItem`, with a `LookupError`), `Manufacturer` (with `ManufacturerName` and `ManufacturerAbout`) and
-`ManufacturerPage` have a reader for each field
-the API documents, with the API's own names: `medicine.product_name`, `medicine.prices.strip&.amount`, `page.next`.
+`Meta`, `Page`, `SearchResult`, `MedicineCard`, `Medicine`, `MedicineDetail`, `Monograph`, `Prices`, `LookupResult` (items of
+`LookupItem`, with a `LookupError`), `ManufacturerCard`, `Manufacturer` (with `ManufacturerName` and
+`ManufacturerAbout`) and `ManufacturerPage` have a reader for each field the API documents, with the API's own names: `medicine.product_name`, `medicine.prices.strip&.amount`, `page.next`.
 A value no source gives is `nil`. Times, such as `last_updated`, stay strings like `2026-11-09T15:27:34Z`. The
 [medicine object](https://oushodh.dev/docs/medicine) page describes every field.
 
@@ -335,7 +352,8 @@ store_last_sync(since)
 
 `updated_since:` takes a string like `2026-11-08T09:30:00Z`, or a `Time` (or anything with `to_time`). The SDK sends
 a `Time` in UTC to the whole second. It means "at or after", so the medicine that set the time comes back once more.
-Store each medicine by its `uuid`: it never changes. Medicines are never deleted and IDs are never reused.
+Store each medicine by its `uuid`: it never changes. Medicines are never deleted and IDs are never reused. The loop
+saves short records. To keep whole ones, add `view: "full"` on a paid plan.
 
 ## Errors
 
@@ -343,17 +361,17 @@ Every error is an `Oushodh::Error`. It has `status` (the HTTP status), `code` (t
 Match on `code` or on the class, never on `message`: the message is for people and may change. When an error answer
 is not JSON, `code` is `nil` and `message` is `HTTP <status>`.
 
-| Class                            | Status | `code`                                                                       | Retried             |
-| -------------------------------- | ------ | ---------------------------------------------------------------------------- | ------------------- |
-| `Oushodh::BadRequestError`       | 400    | `bad_request` or `invalid_cursor`                                            | no                  |
-| `Oushodh::AuthenticationError`   | 401    | `unauthorized`                                                               | no                  |
-| `Oushodh::PermissionDeniedError` | 403    | `plan_required` or `plan_expired`                                            | no                  |
-| `Oushodh::NotFoundError`         | 404    | `not_found`                                                                  | no                  |
-| `Oushodh::Error`                 | 413    | `body_too_large`                                                             | no                  |
+| Class                            | Status | `code`                                                                                                      | Retried             |
+| -------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------- | ------------------- |
+| `Oushodh::BadRequestError`       | 400    | `bad_request` or `invalid_cursor`                                                                           | no                  |
+| `Oushodh::AuthenticationError`   | 401    | `unauthorized`                                                                                              | no                  |
+| `Oushodh::PermissionDeniedError` | 403    | `plan_required` or `plan_expired`                                                                           | no                  |
+| `Oushodh::NotFoundError`         | 404    | `not_found`                                                                                                 | no                  |
+| `Oushodh::Error`                 | 413    | `body_too_large`                                                                                            | no                  |
 | `Oushodh::RateLimitError`        | 429    | `rate_limited`, `quota_exceeded`, `daily_page_limit`, `daily_search_limit`, `sweep_paused` or `daily_limit` | `rate_limited` only |
-| `Oushodh::InternalServerError`   | 5xx    | `internal` or `busy`                                                         | yes                 |
-| `Oushodh::ConnectionError`       | none   | none: the network failed           | yes                 |
-| `Oushodh::TimeoutError`          | none   | none: the request timed out        | yes                 |
+| `Oushodh::InternalServerError`   | 5xx    | `internal` or `busy`                                                                                        | yes                 |
+| `Oushodh::ConnectionError`       | none   | none: the network failed                                                                                    | yes                 |
+| `Oushodh::TimeoutError`          | none   | none: the request timed out                                                                                 | yes                 |
 
 `TimeoutError` is a kind of `ConnectionError`. `RateLimitError#retry_after` holds the `Retry-After` seconds. Only
 `rate_limited` is worth waiting for: the other `429` codes run to the month end or to midnight in Asia/Dhaka.
@@ -405,7 +423,7 @@ end
 Every plan reads every medicine: lists, search, lookups by ID, images and `updated_since` sync. Plans differ in
 requests a month, requests a minute per key, the number of API keys, and how many production apps the plan allows
 (Developer 1, Team up to 5, Custom as agreed in writing). A production app over the limit gets `403 app_limit`
-from the portal. Manufacturer endpoints and `expand` need a paid plan: a free key gets `403 plan_required`.
+from the portal. Manufacturer endpoints, `view: "full"` and `expand` need a paid plan: a free key gets `403 plan_required`.
 
 An ended plan, or a production app's key with no plan, raises `Oushodh::PermissionDeniedError` with `code`
 `plan_expired`: the free tier runs test apps only.

@@ -47,31 +47,37 @@ module Oushodh
       Meta.new(get_json("/v1/meta"))
     end
 
+    # Short records, or whole ones with `view: "full"` on a paid plan. `expand: "manufacturer"` puts each medicine's
+    # whole manufacturer in it, on a paid plan too.
+    #
     # `generic:` and `form:` keep the medicines with that generic name or dosage form. `manufacturer:` is a
     # manufacturer's ID. `type:` is a register (`"allopathic"`, `"homoeopathic"`, `"herbal"`, `"ayurvedic"` or
     # `"unani"`, a String or a Symbol). `dgda_listed:` is true for medicines on a DGDA register, false for the rest.
     def list_medicines(limit: nil, cursor: nil, updated_since: nil, q: nil, generic: nil, form: nil,
-                       manufacturer: nil, type: nil, dgda_listed: nil)
+                       manufacturer: nil, type: nil, dgda_listed: nil, view: nil, expand: nil)
       params = { limit: limit, cursor: cursor, updated_since: format_since(updated_since), q: q,
-                 generic: generic, form: form, manufacturer: manufacturer, type: type, dgda_listed: dgda_listed }
+                 generic: generic, form: form, manufacturer: manufacturer, type: type, dgda_listed: dgda_listed,
+                 view: view, expand: expand }
 
-      Page.new(get_json("/v1/medicines", params))
+      (full?(view) ? FullPage : Page).new(get_json("/v1/medicines", params))
     end
 
     # Every medicine, page after page to the end. Without a block it returns an Enumerator that fetches each
     # page only when it is needed.
     def medicines(limit: nil, updated_since: nil, q: nil, generic: nil, form: nil, manufacturer: nil, type: nil,
-                  dgda_listed: nil, &block)
+                  dgda_listed: nil, view: nil, expand: nil, &block)
       unless block_given?
         return enum_for(:medicines, limit: limit, updated_since: updated_since, q: q, generic: generic,
-                                    form: form, manufacturer: manufacturer, type: type, dgda_listed: dgda_listed)
+                                    form: form, manufacturer: manufacturer, type: type, dgda_listed: dgda_listed,
+                                    view: view, expand: expand)
       end
 
       cursor = nil
 
       loop do
         page = list_medicines(limit: limit, cursor: cursor, updated_since: updated_since, q: q, generic: generic,
-                              form: form, manufacturer: manufacturer, type: type, dgda_listed: dgda_listed)
+                              form: form, manufacturer: manufacturer, type: type, dgda_listed: dgda_listed,
+                              view: view, expand: expand)
 
         page.items.each(&block)
         cursor = page.next
@@ -82,46 +88,54 @@ module Oushodh
       end
     end
 
-    # `offset:` skips that many matches, to page through them. The filters work as in `list_medicines`.
-    def search(query, limit: nil, offset: nil, form: nil, manufacturer: nil, type: nil, dgda_listed: nil)
+    # `offset:` skips that many matches, to page through them. The filters, `view:` and `expand:` work as in
+    # `list_medicines`.
+    def search(query, limit: nil, offset: nil, form: nil, manufacturer: nil, type: nil, dgda_listed: nil, view: nil,
+               expand: nil)
       params = { q: query, limit: limit, offset: offset, form: form, manufacturer: manufacturer, type: type,
-                 dgda_listed: dgda_listed }
+                 dgda_listed: dgda_listed, view: view, expand: expand }
 
-      SearchResult.new(get_json("/v1/medicines/search", params))
+      (full?(view) ? FullSearchResult : SearchResult).new(get_json("/v1/medicines/search", params))
     end
 
-    # Exact GTIN lookup. The API validates the check digit and returns reviewed package matches only.
+    # Exact GTIN lookup. The API validates the check digit and returns reviewed package matches only, as whole
+    # records.
     def search_by_barcode(code, limit: nil, offset: nil, expand: nil)
-      SearchResult.new(get_json("/v1/medicines/barcode", { code: code, limit: limit, offset: offset, expand: expand }))
+      params = { code: code, limit: limit, offset: offset, expand: expand }
+
+      FullSearchResult.new(get_json("/v1/medicines/barcode", params))
     end
 
-    def get_medicine(ref)
-      MedicineDetail.new(get_json("/v1/medicines/#{escape(ref)}"))
+    # `expand:` works as in `list_medicines`.
+    def get_medicine(ref, expand: nil)
+      MedicineDetail.new(get_json("/v1/medicines/#{escape(ref)}", { expand: expand }))
     end
 
     # Up to 10 medicines by ID, old ID or UUID in one call. Each ref counts as one request against your minute
     # and month limits. The items come back in the order of `refs`, each with a `medicine` or an `error`.
-    def lookup_medicines(refs)
-      LookupResult.new(get_json("/v1/medicines/lookup", {}, body: JSON.generate({ refs: refs })))
+    # `expand:` works as in `list_medicines`.
+    def lookup_medicines(refs, expand: nil)
+      LookupResult.new(get_json("/v1/medicines/lookup", { expand: expand }, body: JSON.generate({ refs: refs })))
     end
 
-    def list_manufacturers(limit: nil, cursor: nil, updated_since: nil)
-      params = { limit: limit, cursor: cursor, updated_since: format_since(updated_since) }
+    # Short records, or whole ones with `view: "full"` on a paid plan.
+    def list_manufacturers(limit: nil, cursor: nil, updated_since: nil, view: nil)
+      params = { limit: limit, cursor: cursor, updated_since: format_since(updated_since), view: view }
 
-      ManufacturerPage.new(get_json("/v1/manufacturers", params))
+      (full?(view) ? FullManufacturerPage : ManufacturerPage).new(get_json("/v1/manufacturers", params))
     end
 
     # Every manufacturer, page after page to the end. Without a block it returns an Enumerator that fetches
     # each page only when it is needed.
-    def manufacturers(limit: nil, updated_since: nil, &block)
+    def manufacturers(limit: nil, updated_since: nil, view: nil, &block)
       unless block_given?
-        return enum_for(:manufacturers, limit: limit, updated_since: updated_since)
+        return enum_for(:manufacturers, limit: limit, updated_since: updated_since, view: view)
       end
 
       cursor = nil
 
       loop do
-        page = list_manufacturers(limit: limit, cursor: cursor, updated_since: updated_since)
+        page = list_manufacturers(limit: limit, cursor: cursor, updated_since: updated_since, view: view)
 
         page.items.each(&block)
         cursor = page.next
@@ -147,6 +161,10 @@ module Oushodh
     end
 
     private
+
+    def full?(view)
+      view.to_s == "full"
+    end
 
     def get_json(path, params = {}, body: nil)
       JSON.parse(request(path, params, auth: true, body: body).body)

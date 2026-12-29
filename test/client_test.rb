@@ -189,11 +189,13 @@ class ClientTest < Minitest::Test
   def test_list_manufacturers
     @api.reply(200, { "items" => [MANUFACTURER], "next" => "c2", "total" => 2 })
 
-    page = client.list_manufacturers(limit: 1, cursor: "c1", updated_since: "2026-11-08T09:30:00Z")
+    page = client.list_manufacturers(limit: 1, cursor: "c1", updated_since: "2026-11-08T09:30:00Z",
+                                     view: "full")
     manufacturer = page.items.first
 
     assert_equal "/v1/manufacturers", @api.requests.first.path
-    assert_equal({ "limit" => "1", "cursor" => "c1", "updated_since" => "2026-11-08T09:30:00Z" },
+    assert_equal({ "limit" => "1", "cursor" => "c1", "updated_since" => "2026-11-08T09:30:00Z",
+                   "view" => "full" },
                  @api.requests.first.query)
     assert_equal "c2", page.next
     assert_equal 2, page.total
@@ -231,7 +233,7 @@ class ClientTest < Minitest::Test
   def test_models_read_fields_and_keep_unknown_ones
     @api.reply(200, { "items" => [MEDICINE], "next" => nil, "total" => 1 })
 
-    medicine = client.list_medicines.items.first
+    medicine = client.list_medicines(view: "full").items.first
 
     assert_instance_of Oushodh::Medicine, medicine
     assert_equal "Napa 500 mg Tablet", medicine.product_name
@@ -321,11 +323,80 @@ class ClientTest < Minitest::Test
     items = [MEDICINE.merge("display_brand" => "Napa Extra"), MEDICINE.merge("display_brand" => nil), absent]
     @api.reply(200, { "items" => items, "total" => 3 })
 
-    found = client.search("napa").items
+    found = client.search("napa", view: :full).items
 
     assert_equal "Napa Extra", found[0].display_brand
     assert_nil found[1].display_brand
     assert_nil found[2].display_brand
+  end
+
+  CARD = {
+    "id" => "MED-012933",
+    "uuid" => "01a1ba6f-f4d6-7143-ac84-9376f520eef8",
+    "product_name" => "Napa 500 mg Tablet",
+    "brand" => "Napa",
+    "strength" => "500 mg",
+    "dosage_form" => "Tablet",
+    "generic_name" => "Paracetamol",
+    "manufacturer" => { "id" => 7, "name" => "Beximco Pharmaceuticals PLC." },
+    "price" => 1.2,
+    "price_per" => "unit",
+    "product_image" => nil,
+    "last_updated" => "2026-11-09T15:27:34Z"
+  }.freeze
+
+  def test_lists_and_search_give_cards
+    2.times { @api.reply(200, { "items" => [CARD, MEDICINE], "next" => nil, "total" => 2 }) }
+
+    listed = client.medicines.to_a
+    found = client.search("napa").items.first
+
+    assert_equal [Oushodh::MedicineCard], listed.map(&:class).uniq
+    CARD.except("manufacturer", "product_image").each { |key, value| assert_equal value, found.public_send(key) }
+
+    assert_nil found.product_image
+    assert_equal 7, found.manufacturer.id
+    assert_nil found.manufacturer.dgda_listed
+    assert_nil found.manufacturer.medicines
+    assert_nil found.manufacturer.names
+    assert_empty @api.requests.first.query
+  end
+
+  def test_manufacturer_lists_give_cards
+    card = MANUFACTURER.slice("id", "name", "medicine_type", "medicines", "updated_at")
+    @api.reply(200, { "items" => [card, MANUFACTURER], "next" => nil, "total" => 2 })
+
+    manufacturers = client.manufacturers.to_a
+
+    assert_equal [Oushodh::ManufacturerCard], manufacturers.map(&:class).uniq
+    assert_equal [120, 120], manufacturers.map(&:medicines)
+  end
+
+  def test_view_full_gives_whole_records
+    2.times { @api.reply(200, { "items" => [MEDICINE], "next" => nil, "total" => 1 }) }
+    @api.reply(200, { "items" => [MANUFACTURER], "next" => nil, "total" => 1 })
+
+    medicine = client.medicines(view: "full", expand: "manufacturer").first
+
+    assert_equal "BDT", medicine.prices.currency
+    assert_instance_of Oushodh::Medicine, client.search("napa", view: :full, expand: "manufacturer").items.first
+    assert_equal "123", client.manufacturers(view: "full").first.licence
+    assert_equal({ "view" => "full", "expand" => "manufacturer" }, @api.requests[0].query)
+    assert_equal({ "q" => "napa", "view" => "full", "expand" => "manufacturer" }, @api.requests[1].query)
+    assert_equal({ "view" => "full" }, @api.requests[2].query)
+  end
+
+  def test_get_and_lookup_send_expand
+    @api.reply(200, MEDICINE)
+    @api.reply(200, { "items" => [] })
+
+    client.get_medicine("MED-012933", expand: "manufacturer")
+    client.lookup_medicines(["MED-012933"], expand: "manufacturer")
+
+    assert_equal({ "expand" => "manufacturer" }, @api.requests[0].query)
+    assert_equal "/v1/medicines/lookup", @api.requests[1].path
+    assert_equal "expand=manufacturer", @api.requests[1].query_string
+    assert_equal '{"refs":["MED-012933"]}', @api.requests[1].body
   end
 
   def test_search_by_barcode

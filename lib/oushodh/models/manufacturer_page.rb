@@ -3,6 +3,6 @@
 module Oushodh
   # One page of manufacturers.
   class ManufacturerPage < Model
-    fields :next, :total, items: [Manufacturer]
+    fields :next, :total, items: [ManufacturerCard]
   end
 end
